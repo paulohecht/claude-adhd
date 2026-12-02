@@ -1,52 +1,130 @@
-# adhd — painel dos seus agentes do Claude Code
+# adhd: seus agentes do Claude Code num relance
 
-Um mod do Claude Code que mostra, num painel ao lado da conversa, o estado de todas as suas sessões (locais e na nuvem) e dos seus PRs:
+Se você deixa várias sessões do Claude Code rodando ao mesmo tempo, locais e na nuvem, fica difícil saber qual está te esperando, qual já terminou e qual PR já pode ir pro merge. Este mod junta tudo num painel ao lado da conversa, que se atualiza sozinho a cada 15 segundos. Se você quiser, o mesmo quadro também aparece no celular.
 
-- 🙋 **Te esperando** — a sessão te fez uma pergunta, pediu permissão ou terminou pedindo algo.
-- 📬 **PR por abrir** — a worktree tem commits ou mudanças que nenhum PR levou.
-- 🚀 **Pronto pra merge** — o último comentário de review do bot `claude` no PR tem a reação 🚀.
-- 🔍 **Revisando PR** — o review do bot está rodando.
-- 📝 **Review feito, sem 🚀** — o bot terminou o review, mas o comentário não tem 🚀.
-- 🔨 **Trabalhando** — a sessão está rodando.
-- ⏳ **PR sem review** — PR aberto sem comentário do bot.
+<p align="center">
+  <img src="docs/quadro-light.png" alt="Quadro com sessões e PRs agrupados por estado, tema claro" width="380">
+  &nbsp;
+  <img src="docs/quadro-dark.png" alt="O mesmo quadro no tema escuro" width="380">
+</p>
 
-Atualiza sozinho a cada 15 segundos. Clicar numa sessão abre ela no app.
+<p align="center"><sub>O quadro no celular, com dados de exemplo. O painel do desktop mostra os mesmos blocos.</sub></p>
+
+## O que cada bloco quer dizer
+
+Os blocos aparecem em ordem de prioridade: o que depende de você vem primeiro. Um bloco vazio não aparece.
+
+| Bloco | Quando uma sessão ou PR cai aqui |
+| --- | --- |
+| 🙋 **Te esperando** | A sessão fez uma pergunta, pediu permissão pra usar uma ferramenta, ou terminou o turno pedindo algo de você. O card mostra a pergunta. |
+| 📬 **PR por abrir** | A worktree da sessão tem commits ou mudanças que nenhum PR levou ainda. |
+| 🚀 **Pronto pra merge** | O PR está aberto e o último comentário de review do bot `claude` recebeu a reação 🚀. |
+| 🔍 **Revisando PR** | O review do bot no PR está em andamento, ou a sessão dona do PR está trabalhando nele. |
+| 📝 **Review feito, sem 🚀** | O bot terminou o review, mas o comentário não tem 🚀. Normalmente tem algo pra corrigir. |
+| 🔨 **Trabalhando** | A sessão está rodando um turno. |
+| ⏳ **PR sem review** | O PR está aberto e o bot ainda não comentou nele. |
+
+No fim aparece quantas sessões terminaram nos últimos 7 dias. Sessões arquivadas e sessões paradas há mais de 7 dias ficam de fora. Os PRs abertos de que você é autor aparecem mesmo quando nenhuma sessão recente cuida deles.
+
+Clicar numa sessão abre ela no app. O link do PR abre no GitHub.
 
 ## Instalar
 
-Num terminal com o Claude Code:
+### No app desktop
+
+1. Clique no **+** ao lado da caixa de mensagem e escolha **Plugins**.
+2. Clique em **Add marketplace** e digite `paulohecht/claude-adhd`.
+3. Clique em **Add plugin** no plugin **adhd**.
+
+### No terminal
+
+Numa sessão do Claude Code:
 
 ```
 /plugin install adhd --marketplace paulohecht/claude-adhd
 ```
 
-Responda `y` para adicionar o marketplace e escolha o escopo do usuário.
+Responda `y` pra adicionar o marketplace e escolha o escopo do usuário. Se preferir instalar direto do shell:
 
-De um shell:
-
-```
+```bash
 claude plugin install adhd --marketplace paulohecht/claude-adhd
 ```
 
-No app desktop: clique no + ao lado da caixa de mensagem, depois Plugins, Add marketplace com `paulohecht/claude-adhd`, e Add plugin.
+### Abrir o painel
 
-O repositório é privado: só instala quem tem acesso a ele no GitHub e já tem uma credencial do git para o github.com no computador (uma chave SSH, ou `gh auth login` seguido de `gh auth setup-git`).
+Numa sessão do Code no app desktop, digite:
 
-Depois, numa sessão do Code no app desktop, digite `/agentes` para abrir o painel.
+```
+/agentes
+```
 
-## O que precisa
+O painel abre ao lado da conversa. A barra embaixo do horário enche até a próxima atualização, e o **↻** atualiza na hora. Enquanto alguém espera por você, a linha de status mostra quantos são, por exemplo "🙋 3 te esperando".
 
-- **macOS** e o **app desktop do Claude** (o painel e a lista de sessões locais vêm de lá).
-- **python3** e o **`gh`** logado (`gh auth login`), para ler os PRs.
-- Para o status exato das sessões na nuvem: o CLI logado (`claude auth login`). O login dura algumas horas; sem ele o painel usa uma lista menos fiel e avisa em laranja.
-- O 🚀 e o "revisando" seguem o fluxo de review com o bot `claude` no GitHub (comentário do bot no PR, reação 🚀 quando está ok).
+## O que precisa estar pronto
+
+- **macOS e o app desktop do Claude.** O mod lê as sessões locais que o app guarda no disco e abre as sessões pelo app.
+- **python3.** Já vem no macOS com as ferramentas de linha de comando do Xcode.
+- **GitHub CLI logado**, pra ler os PRs e as reações do bot:
+
+  ```bash
+  gh auth login
+  ```
+
+- **Claude Code CLI logado**, pra ler o estado exato das sessões na nuvem:
+
+  ```bash
+  claude auth login
+  ```
+
+  Esse login vale por algumas horas. Quando ele expira, o painel continua funcionando com uma fonte menos precisa pras sessões da nuvem e mostra um aviso em laranja. É só logar de novo.
+
+- **O fluxo de review com o bot `claude` no GitHub**, se você quiser os blocos de PR. O mod considera um PR pronto pra merge quando o último comentário do bot tem a reação 🚀, e em review quando o comentário ainda diz que está em andamento. Se você não usa esse fluxo, seus PRs abertos aparecem em "PR sem review".
 
 ## Ver no celular (opcional)
 
-O painel só aparece no desktop. Para ver o mesmo quadro no celular, publique a página `artifact/agentes.html` como artefato com banco de dados e dê o link ao mod:
+O painel do mod só existe no app desktop. Pra acompanhar pelo celular, você publica uma página como artefato no claude.ai e o mod passa a gravar o quadro nela.
 
-1. Numa sessão do Claude Code, peça: *"Publique o arquivo `artifact/agentes.html` do plugin adhd como artefato, com a capability `db` e a regra `board` com leitura `view` e escrita `owner`."*
-2. Copie o link `https://claude.ai/artifact/...` que ele devolver.
-3. Coloque o link na opção **Link do artefato** do plugin adhd (nas configurações do plugin, ou em `~/.claude/settings.json` em `pluginConfigs.adhd.options.artifactUrl`).
+1. **Publique a página.** Numa sessão do Claude Code, peça:
 
-O mod grava o quadro no banco do artefato quando algo muda, ou uma vez por minuto. A página atualiza sozinha e avisa quando o Mac fica mais de 3 minutos sem mandar nada. O Mac precisa estar ligado com o Claude aberto.
+   > Publique o arquivo `artifact/agentes.html` do plugin adhd como artefato, com a capability `db` e a regra de acesso `board` com leitura `view` e escrita `owner`.
+
+   O arquivo está na pasta onde o plugin foi instalado. Se o Claude não achar, mande o link deste repositório pra ele.
+
+2. **Copie o link** `https://claude.ai/artifact/...` que ele devolver.
+
+3. **Dê o link ao mod.** Abra as configurações do plugin adhd e cole o link em **Link do artefato**. Se preferir editar o arquivo de configuração, coloque o link em `~/.claude/settings.json`:
+
+   ```json
+   {
+     "pluginConfigs": {
+       "adhd": { "options": { "artifactUrl": "https://claude.ai/artifact/SEU_LINK" } }
+     }
+   }
+   ```
+
+4. **Abra o link no celular**, logado na sua conta do claude.ai.
+
+A partir daí, o mod grava o quadro no artefato sempre que algo muda, e pelo menos uma vez por minuto quando nada muda. A página se atualiza sozinha. Tocar numa sessão abre ela no claude.ai. Isso funciona pras sessões da nuvem e pras locais com Remote Control ligado. As outras mostram "só abre no Mac".
+
+A coleta roda no seu Mac, então o quadro só fica em dia com o Mac ligado e o Claude aberto. Se o Mac passar mais de 3 minutos sem mandar nada, a página fica vermelha e avisa.
+
+O artefato é privado: só você abre. As regras de acesso deixam só você gravar nele, mesmo que você compartilhe o link.
+
+## De onde vêm os dados
+
+Tudo é lido na sua máquina, com os seus logins. Nada é enviado a terceiros.
+
+- **Sessões locais:** os arquivos que o app desktop guarda em `~/Library/Application Support/Claude/claude-code-sessions/`. O mod usa o resumo que o próprio app faz de cada turno, então uma pergunta feita em texto corrido já conta como "te esperando".
+- **Sessões na nuvem e perguntas em aberto:** a mesma API de sessões que o app usa, com o token do `claude auth login`, lido do Keychain. O token nunca é impresso nem salvo em outro lugar.
+- **PRs:** o `gh`. O mod lê seus PRs abertos e os comentários e reações do bot.
+- **Worktrees:** o `git`. O mod conta os commits que ainda não estão em nenhum PR.
+
+A última coleta fica em `~/.cache/adhd/last.json`, caso você queira conferir o que o painel recebeu.
+
+## Problemas comuns
+
+- **O painel não abre com `/agentes`.** O painel só existe nas sessões do Code no app desktop. No terminal, o comando roda mas não tem onde desenhar.
+- **Aviso laranja sobre a nuvem.** O login do CLI expirou. Rode `claude auth login`.
+- **Nenhum PR aparece.** Confira se `gh auth status` mostra você logado.
+- **Uma sessão aparece como trabalhando, mas está esperando uma resposta sua.** Isso acontece com sessões locais sem Remote Control: sem a ponte, o mod não enxerga a pergunta em aberto. Ligue o Remote Control na sessão.
+- **Mensagem de erro em vermelho no painel.** É o erro da última coleta ou da gravação no artefato. Normalmente é um link de artefato errado na configuração.
