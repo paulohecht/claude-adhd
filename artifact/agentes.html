@@ -1,0 +1,189 @@
+<title>Agentes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+  /* Layout: uma coluna de blocos por estado, o que espera você no topo; feita pra tela de celular. */
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --fg: #17191d; --muted: #646a75; --line: #e3e6eb;
+    --wait: #c2620a; --pr: #7c3aed; --merge: #15803d; --review: #1d4ed8; --work: #0e7490; --idle: #64748b; --bad: #b91c1c;
+    --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    --body: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #111317; --surface: #1a1d22; --fg: #eceef2; --muted: #9aa1ad; --line: #2a2e35;
+    --wait: #f59e0b; --pr: #a78bfa; --merge: #4ade80; --review: #7aa2ff; --work: #22d3ee; --idle: #94a3b8; --bad: #f87171;
+    color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #111317; --surface: #1a1d22; --fg: #eceef2; --muted: #9aa1ad; --line: #2a2e35;
+    --wait: #f59e0b; --pr: #a78bfa; --merge: #4ade80; --review: #7aa2ff; --work: #22d3ee; --idle: #94a3b8; --bad: #f87171;
+    color-scheme: dark }
+  body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.45;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; }
+  main { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+  header { display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-family: var(--display); font-weight: 600; font-size: 26px; margin: 0; letter-spacing: -0.01em; }
+  .fresh { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--merge); flex: none; }
+  .fresh.stale .dot { background: var(--bad); }
+  .fresh.stale { color: var(--bad); }
+  .bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--work); transition: width 1s linear; }
+  .summary { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-variant-numeric: tabular-nums; }
+  .chip b { font-weight: 600; color: var(--c); }
+  section { display: flex; flex-direction: column; gap: 8px; }
+  h2 { font-family: var(--display); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; margin: 0; color: var(--c); display: flex; gap: 8px; }
+  h2 span { color: var(--muted); }
+  .card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 10px; min-width: 0; color: inherit; text-decoration: none; }
+  a.card:hover, a.card:focus-visible { border-color: var(--c); outline: none; }
+  .row { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .title { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .meta { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .pr { font-size: 13px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .pr a { color: var(--review); }
+  .empty { color: var(--muted); font-size: 14px; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; }
+  .foot { font-size: 13px; color: var(--muted); }
+  .warn { font-size: 13px; color: var(--wait); }
+  @media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
+</style>
+
+<main>
+  <header>
+    <h1>Agentes</h1>
+    <div class="fresh" id="fresh"><span class="dot"></span><span id="freshText">Esperando o Mac mandar o quadro…</span></div>
+    <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
+    <div class="summary" id="summary"></div>
+    <div class="warn" id="warn" hidden></div>
+  </header>
+  <div id="board">
+    <p class="empty">O quadro aparece aqui quando o painel do Claude no Mac fizer a primeira coleta. Ele manda uma atualização sempre que algo muda.</p>
+  </div>
+  <p class="foot" id="foot"></p>
+</main>
+
+<script>
+const COLUMNS = [
+  { id: "waiting", label: "Te esperando", c: "--wait" },
+  { id: "confirm_pr", label: "PR por abrir", c: "--pr" },
+  { id: "merge", label: "Pronto pra merge 🚀", c: "--merge" },
+  { id: "reviewing", label: "Revisando PR", c: "--review" },
+  { id: "reviewed", label: "Review feito, sem 🚀", c: "--pr" },
+  { id: "working", label: "Trabalhando", c: "--work" },
+  { id: "pr_open", label: "PR sem review", c: "--idle" },
+];
+const EVERY_MS = 60000; // o Mac grava a cada mudança, ou a cada minuto se nada mudar
+const STALE_MS = 3 * 60 * 1000;
+let board = null;
+let seenAt = 0;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function ago(ms) {
+  if (!ms) return "";
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return "agora";
+  if (m < 60) return m + "min";
+  const h = Math.round(m / 60);
+  return h < 48 ? h + "h" : Math.round(h / 24) + "d";
+}
+function safeUrl(u) { return typeof u === "string" && u.startsWith("https://") ? u : null; }
+
+function card(i, color) {
+  const link = safeUrl(i.webLink);
+  const c = el(link ? "a" : "div", "card");
+  c.style.setProperty("--c", `var(${color})`);
+  if (link) { c.href = link; c.target = "_blank"; c.rel = "noopener"; }
+  const row = el("div", "row");
+  row.append(el("span", "title", String(i.title || "(sem título)")));
+  const kind = i.kind === "cloud" ? "nuvem" : i.kind === "pr" ? "PR" : "local";
+  row.append(el("span", "meta", [kind, ago(i.lastActivityAt)].filter(Boolean).join(" · ")));
+  c.append(row);
+  if (i.pr && i.pr.number) {
+    const p = el("div", "pr");
+    const u = safeUrl(i.pr.url);
+    if (u) { const a = el("a", null, "PR #" + i.pr.number); a.href = u; a.target = "_blank"; a.rel = "noopener"; a.addEventListener("click", e => e.stopPropagation()); p.append(a); }
+    else p.append(el("span", null, "PR #" + i.pr.number));
+    if (i.pr.bot === "rocket") p.append(el("span", null, "🚀"));
+    if (i.pr.bot === "running") p.append(el("span", "meta", "review rodando"));
+    if (i.pr.bot === "reviewed") p.append(el("span", "meta", "review concluído"));
+    c.append(p);
+  }
+  if (i.detail) c.append(el("div", "detail", String(i.detail)));
+  if (!link && i.kind === "local") c.append(el("div", "meta", "só abre no Mac"));
+  return c;
+}
+
+function render() {
+  const root = document.getElementById("board");
+  const summary = document.getElementById("summary");
+  if (!board) return;
+  const items = Array.isArray(board.items) ? board.items : [];
+  root.replaceChildren();
+  summary.replaceChildren();
+  root.style.display = "flex"; root.style.flexDirection = "column"; root.style.gap = "22px";
+  let shown = 0;
+  for (const col of COLUMNS) {
+    const list = items.filter(i => i.column === col.id);
+    if (!list.length) continue;
+    shown += list.length;
+    const chip = el("span", "chip");
+    chip.style.setProperty("--c", `var(${col.c})`);
+    const b = el("b", null, String(list.length));
+    chip.append(b, document.createTextNode(" " + col.label));
+    summary.append(chip);
+    const s = el("section");
+    s.style.setProperty("--c", `var(${col.c})`);
+    const h = el("h2", null, col.label + " ");
+    h.append(el("span", null, String(list.length)));
+    s.append(h);
+    list.forEach(i => s.append(card(i, col.c)));
+    root.append(s);
+  }
+  if (!shown) root.append(el("p", "empty", "Ninguém trabalhando nem te esperando."));
+  const done = items.filter(i => i.column === "done").length;
+  document.getElementById("foot").textContent = done ? `✓ ${done} sessões concluídas nos últimos 7 dias` : "";
+  const warn = document.getElementById("warn");
+  warn.hidden = !board.cloudError;
+  warn.textContent = board.cloudError ? "Nuvem pelo ListAgents (menos fiel): " + board.cloudError : "";
+  tick();
+}
+
+function tick() {
+  if (!board) return;
+  const gen = Number(board.generatedAt) || 0;
+  const age = Date.now() - gen;
+  const fresh = document.getElementById("fresh");
+  const stale = age > STALE_MS;
+  fresh.classList.toggle("stale", stale);
+  const t = new Date(gen).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  document.getElementById("freshText").textContent = stale
+    ? `Sem notícia do Mac desde ${t}. O painel só atualiza com o Claude aberto lá.`
+    : `Atualizado às ${t}`;
+  const since = Date.now() - Math.max(seenAt, gen);
+  document.getElementById("barFill").style.width = stale ? "0%" : Math.min(100, (since / EVERY_MS) * 100) + "%";
+}
+setInterval(tick, 1000);
+
+(async () => {
+  const timer = setTimeout(() => {
+    if (!board) document.getElementById("freshText").textContent = "Não consegui ler o quadro. Abra a página logado no claude.ai.";
+  }, 10000);
+  const db = await window.claude?.use?.("db");
+  if (!db) { clearTimeout(timer); document.getElementById("freshText").textContent = "Abra a página logado no claude.ai pra ver o quadro."; return; }
+  db.doc("board/current").onSnapshot(snap => {
+    clearTimeout(timer);
+    if (!snap.exists) return;
+    board = snap.data();
+    seenAt = Date.now();
+    render();
+  }, () => {
+    clearTimeout(timer);
+    document.getElementById("freshText").textContent = "Não consegui ler o quadro agora. Recarregue a página.";
+  });
+})();
+</script>

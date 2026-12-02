@@ -1,0 +1,37 @@
+export type Column =
+  | 'waiting'
+  | 'confirm_pr'
+  | 'merge'
+  | 'working'
+  | 'reviewing'
+  | 'reviewed'
+  | 'pr_open'
+  | 'done'
+
+export type Item = {
+  id: string
+  kind: 'local' | 'cloud' | 'pr'
+  title: string
+  column: Column
+  detail: string
+  lastActivityAt: number | null
+  link: string | null
+  branch: string | null
+  pr: { number: number; url: string | null; state: string | null; bot: string | null } | null
+}
+
+export type Board = {
+  generatedAt: number
+  items: Item[]
+  error: string | null
+  cloudError?: string | null
+}
+
+/** Relógio do painel: redesenha a barra de atualização a cada segundo. */
+export type Tick = { now: number; startedAt: number; busy: boolean }
+
+declare module 'claude-code' {
+  interface PluginState {
+    adhd: { board: Board; tick: Tick }
+  }
+}

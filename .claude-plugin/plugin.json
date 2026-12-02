@@ -1,0 +1,14 @@
+{
+  "name": "adhd",
+  "version": "0.1.0",
+  "description": "Painel com o estado de todas as sessões do Claude Code: trabalhando, te esperando, PR por abrir, revisando, pronto pra merge.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "artifactUrl": {
+      "type": "string",
+      "title": "Link do artefato (opcional)",
+      "description": "Link claude.ai/artifact/... de uma cópia publicada de artifact/agentes.html. Com ele, o quadro também aparece no celular. Vazio, só o painel /agentes.",
+      "default": ""
+    }
+  }
+}
