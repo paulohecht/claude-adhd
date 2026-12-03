@@ -250,16 +250,66 @@ API = "https://api.anthropic.com/v1/code/sessions"
 BUCKET = {"working": "working", "blocked": "waiting", "review_ready": "confirm_pr", "completed": "done"}
 
 
-def cloud_token():
-    """O token do login do CLI (Keychain). Só lido, nunca impresso."""
+RENEW = os.path.expanduser("~/.cache/adhd/renew.json")
+RENEW_EVERY_S = 15 * 60
+
+
+def claude_bin():
+    import shutil
+    for c in (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"),
+              "/opt/homebrew/bin/claude", "/usr/local/bin/claude"):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+def renew_login():
+    """Faz o CLI renovar o próprio login: uma chamada mínima do Haiku.
+
+    O CLI troca o token vencido pelo refresh token e grava no Keychain; o mod
+    nunca mexe no token. No máximo uma tentativa a cada 15 minutos, e nunca de
+    dentro da própria renovação (o `claude -p` pode carregar este mod).
+    """
+    if os.environ.get("ADHD_RENEWING"):
+        return False
+    try:
+        with open(RENEW) as f:
+            if time.time() - json.load(f).get("at", 0) < RENEW_EVERY_S:
+                return False
+    except (OSError, ValueError):
+        pass
+    exe = claude_bin()
+    if not exe:
+        return False
+    try:
+        os.makedirs(os.path.dirname(RENEW), exist_ok=True)
+        with open(RENEW, "w") as f:
+            json.dump({"at": time.time()}, f)
+        r = subprocess.run([exe, "-p", "ok", "--model", "haiku", "--max-turns", "1",
+                            "--no-session-persistence"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90,
+                           cwd=os.path.dirname(RENEW),
+                           env={**os.environ, "ADHD_RENEWING": "1"})
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def cloud_token(renew=True):
+    """O token do login do CLI (Keychain). Só lido, nunca impresso.
+
+    Vencido (ou a menos de 5 minutos de vencer), pede ao CLI pra renovar e lê de novo.
+    """
     try:
         r = subprocess.run(["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
                            capture_output=True, text=True, timeout=10)
         o = json.loads(r.stdout)["claudeAiOauth"]
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
         return None, "sem login do CLI"
-    if (o.get("expiresAt") or 0) / 1000 < time.time():
-        return None, "login do CLI expirou (rode claude auth login)"
+    if (o.get("expiresAt") or 0) / 1000 < time.time() + 300:
+        if renew and renew_login():
+            return cloud_token(renew=False)
+        return None, "login do CLI expirou e não renovou (rode claude auth login)"
     return o.get("accessToken"), None
 
 
@@ -281,6 +331,10 @@ def load_cloud_api(cutoff):
             with urllib.request.urlopen(req, timeout=20) as r:
                 d = json.load(r)
         except urllib.error.HTTPError as e:
+            if e.code == 401 and not out and renew_login():
+                tok, err = cloud_token(renew=False)
+                if tok:
+                    continue
             return None, f"API da nuvem respondeu {e.code}"
         except (OSError, ValueError) as e:
             return None, f"API da nuvem: {e}"

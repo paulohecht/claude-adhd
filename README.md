@@ -76,7 +76,7 @@ O painel abre ao lado da conversa. A barra embaixo do horário enche até a pró
   claude auth login
   ```
 
-  Esse login vale por algumas horas. Quando ele expira, o painel continua funcionando com uma fonte menos precisa pras sessões da nuvem e mostra um aviso em laranja. É só logar de novo.
+  Esse login vale por algumas horas. Quando ele vence, o mod pede ao próprio CLI pra renová-lo: roda uma vez `claude -p ok --model haiku`, o que gasta uma resposta curtinha do Haiku a cada umas 8 horas. O mod nunca mexe no token. Se a renovação falhar, o painel continua com uma fonte menos precisa pras sessões da nuvem e mostra um aviso em laranja.
 
 - **O fluxo de review com o bot `claude` no GitHub**, se você quiser os blocos de PR. O mod considera um PR pronto pra merge quando o último comentário do bot tem a reação 🚀, e em review quando o comentário ainda diz que está em andamento. Se você não usa esse fluxo, seus PRs abertos aparecem em "PR sem review".
 
@@ -124,7 +124,8 @@ A última coleta fica em `~/.cache/adhd/last.json`, caso você queira conferir o
 ## Problemas comuns
 
 - **O painel não abre com `/agentes`.** O painel só existe nas sessões do Code no app desktop. No terminal, o comando roda mas não tem onde desenhar.
-- **Aviso laranja sobre a nuvem.** O login do CLI expirou. Rode `claude auth login`.
+- **Aviso laranja sobre a nuvem.** O login do CLI venceu e a renovação automática falhou, ou o `claude` não está no PATH. Rode `claude auth login`. O mod tenta renovar no máximo uma vez a cada 15 minutos.
+- **Um card de PR não abre a sessão.** O mod acha a sessão dona pela branch, na API da nuvem. Sem login, o card fica só com o link do PR.
 - **Nenhum PR aparece.** Confira se `gh auth status` mostra você logado.
 - **Uma sessão aparece como trabalhando, mas está esperando uma resposta sua.** Isso acontece com sessões locais sem Remote Control: sem a ponte, o mod não enxerga a pergunta em aberto. Ligue o Remote Control na sessão.
 - **Mensagem de erro em vermelho no painel.** É o erro da última coleta ou da gravação no artefato. Normalmente é um link de artefato errado na configuração.
