@@ -55,6 +55,43 @@ function versionOf(text: string | undefined): number | undefined {
   return m ? Number(m[1]) : undefined
 }
 
+type Result = { text?: string; isError?: boolean; deny?: string }
+const ok = (r: Result) => !r.deny && !r.isError && !/refused|conflict|error/i.test((r.text ?? '').slice(0, 300))
+
+// O conector de artefatos (db_write/db_get). Versões mais antigas do app só têm o ArtifactData.
+const DB = 'mcp__claude-artifacts__'
+// As ferramentas de MCP mudam de app pra app; o nome não está nos tipos.
+const call = ($: Engine, input: Record<string, unknown>) => $.tool.call(input as never) as Promise<Result>
+
+async function writeNew($: Engine, board: Record<string, unknown>) {
+  const write = () =>
+    call($, { tool: DB + 'db_write', slug: artifactUrl, ops: [{ op: 'set', path: 'board/current', data: board, ...(docVersion ? { ifVersion: docVersion } : {}) }] })
+  let r = await write()
+  if (!ok(r)) {
+    // Versão desconhecida ou velha: lê a atual e tenta uma vez.
+    const g = await call($, { tool: DB + 'db_get', slug: artifactUrl, path: 'board/current' })
+    docVersion = versionOf(g.text)
+    r = await write()
+  }
+  if (!ok(r)) throw new Error('artefato: ' + (r.deny ?? r.text ?? '').slice(0, 200))
+  docVersion = versionOf(r.text)
+}
+
+async function writeOld($: Engine, board: Record<string, unknown>) {
+  const write = () =>
+    $.tool.call({ tool: 'ArtifactData', action: 'set', url: artifactUrl, collection: 'board', doc_id: 'current', data: board, ...(docVersion ? { if_version: docVersion } : {}) }) as Promise<Result>
+  let r = await write()
+  if (!/committed/i.test(r.text ?? '')) {
+    const g = (await $.tool.call({ tool: 'ArtifactData', action: 'get', url: artifactUrl, collection: 'board', doc_id: 'current' })) as Result
+    docVersion = versionOf(g.text)
+    r = await write()
+  }
+  if (!/committed/i.test(r.text ?? '')) throw new Error('artefato: ' + (r.deny ?? r.text ?? '').slice(0, 200))
+  docVersion = versionOf(r.text)
+}
+
+let useOld = false
+
 // Grava no banco só quando o quadro muda, ou a cada minuto pra página saber que o Mac está vivo.
 async function push($: Engine, board: Record<string, unknown> & { items: Item[] }) {
   if (!artifactUrl) return
@@ -62,17 +99,15 @@ async function push($: Engine, board: Record<string, unknown> & { items: Item[] 
   const key = JSON.stringify(items.map(i => [i.id, i.column, i.detail, i.pr?.bot ?? null]))
   const now = await $.clock.now()
   if (key === pushedKey && now - pushedAt < HEARTBEAT_MS) return
-  const write = () =>
-    $.tool.call({ tool: 'ArtifactData', action: 'set', url: artifactUrl, collection: 'board', doc_id: 'current', data: board, ...(docVersion ? { if_version: docVersion } : {}) })
-  let r = await write()
-  if (!/committed/i.test(r.text ?? '')) {
-    // Versão desconhecida ou velha: lê a atual e tenta uma vez.
-    const g = await $.tool.call({ tool: 'ArtifactData', action: 'get', url: artifactUrl, collection: 'board', doc_id: 'current' })
-    docVersion = versionOf(g.text)
-    r = await write()
+  try {
+    await (useOld ? writeOld($, board) : writeNew($, board))
+  } catch (err) {
+    // A ferramenta não existe neste app: troca de caminho e tenta o outro.
+    if (!/not found|unknown|no such|not available|não/i.test(String(err))) throw err
+    useOld = !useOld
+    docVersion = undefined
+    await (useOld ? writeOld($, board) : writeNew($, board))
   }
-  if (!/committed/i.test(r.text ?? '')) throw new Error('artefato: ' + (r.text ?? '').slice(0, 200))
-  docVersion = versionOf(r.text)
   pushedKey = key
   pushedAt = now
 }
