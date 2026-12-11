@@ -28,6 +28,8 @@ No fim aparece quantas sessões terminaram nos últimos 7 dias. Sessões arquiva
 
 Clicar numa sessão abre ela no app. O link do PR abre no GitHub.
 
+Cada card em **Te esperando** tem um botão **Arquivar**, pra quando você já desencanou daquela sessão. Ele arquiva sessões locais pelo app (que pode pedir confirmação) e sessões da nuvem pela mesma API que o CLI usa. Arquivar não apaga nada: a sessão fica na lista de arquivadas do app e pode voltar. O botão só existe no painel do desktop.
+
 ## Instalar
 
 ### No app desktop

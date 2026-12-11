@@ -112,6 +112,31 @@ async function push($: Engine, board: Record<string, unknown> & { items: Item[] 
   pushedAt = now
 }
 
+// Arquiva uma sessão que espera você mas não importa mais. O clique no botão é o pedido;
+// pra sessão local o app ainda pede confirmação na própria janela.
+async function archive($: Engine, i: Item) {
+  let error: string | null = null
+  try {
+    if (i.id.startsWith('local_')) {
+      const r = await call($, { tool: 'mcp__ccd_session_mgmt__archive_session', session_id: i.id, reason: 'Arquivada pelo painel de agentes' })
+      if (r.deny || r.isError || /not archived|não foi|refused|denied/i.test(r.text ?? '')) error = (r.deny ?? r.text ?? 'não arquivou').slice(0, 200)
+    } else {
+      const out = await $.process.run(['python3', `${$.plugin.root}/${COLLECTOR}`, '--archive', i.id], { timeoutMs: 120_000 })
+      if (out.exitCode !== 0) error = (out.stdout || out.stderr || 'não arquivou').slice(0, 200)
+    }
+  } catch (err) {
+    error = String(err).slice(0, 200)
+  }
+  if (error) {
+    await $.state.set(BOARD, { ...last, error: `Não arquivei "${i.title}": ${error}` })
+    return
+  }
+  // Some na hora; a próxima coleta confirma.
+  last = { ...last, items: last.items.filter(x => x.id !== i.id) }
+  await $.state.set(BOARD, last)
+  void refresh($)
+}
+
 let refreshing = false
 let last: Board = EMPTY
 // Quando a última coleta começou: a barra conta daí até a próxima.
@@ -221,6 +246,13 @@ export const register: Register = (on, options) => {
           </Box>
         )}
         {i.detail ? <Text dimColor size="footnote">{i.detail}</Text> : null}
+        {i.column === 'waiting' && (
+          <Box flexDirection="row">
+            <Button key={`archive-${i.kind}-${i.id}`} label={`Arquivar ${i.title}`} onPress={() => void archive($, i)}>
+              Arquivar
+            </Button>
+          </Box>
+        )}
       </Box>
     )
 

@@ -490,5 +490,29 @@ def main():
     json.dump(result, sys.stdout, ensure_ascii=False)
 
 
+def archive_cloud(sid):
+    """Arquiva uma sessão da nuvem, como o CLI faz. 409 = já estava arquivada."""
+    import urllib.request, urllib.error
+    if not re.fullmatch(r"(session|cse)_[A-Za-z0-9_-]+", sid or ""):
+        return "id de sessão inválido"
+    tok, err = cloud_token()
+    if not tok:
+        return err
+    url = f"{API}/cse_{sid.split('_', 1)[1]}/archive"
+    req = urllib.request.Request(url, data=b"{}", method="POST", headers={
+        "Authorization": f"Bearer {tok}", "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            return None
+    except urllib.error.HTTPError as e:
+        return None if e.code == 409 else f"API da nuvem respondeu {e.code}"
+    except OSError as e:
+        return f"API da nuvem: {e}"
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--archive":
+        err = archive_cloud(sys.argv[2])
+        print(json.dumps({"ok": not err, "error": err}))
+        sys.exit(0 if not err else 1)
     main()
