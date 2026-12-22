@@ -24,7 +24,9 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 STORE = os.path.expanduser("~/Library/Application Support/Claude/claude-code-sessions")
 RECENT_DAYS = 7
@@ -73,6 +75,8 @@ def gh_json(args):
 
 
 _pr_cache = {}
+_pr_locks = {}
+_locks_guard = threading.Lock()
 
 FINISHED = re.compile(r"Claude finished|Review conclu[ií]da|\bconclu[ií]d[oa]\b", re.I)
 RUNNING = re.compile(r"em andamento|is working|working…|Claude is|spinner|\.gif", re.I)
@@ -85,14 +89,27 @@ def is_running(body):
 
 
 def pr_status(repo, number):
-    """state, e o que o último comentário do bot diz: rocket / running / None."""
+    """state, e o que o último comentário do bot diz: rocket / running / None.
+
+    Pode ser chamada de várias threads: a mesma PR só é buscada uma vez.
+    """
     key = (repo, number)
-    if key in _pr_cache:
+    with _locks_guard:
+        lock = _pr_locks.setdefault(key, threading.Lock())
+    with lock:
+        if key not in _pr_cache:
+            _pr_cache[key] = _fetch_pr(repo, number)
         return _pr_cache[key]
-    info = gh_json(["pr", "view", str(number), "--repo", repo, "--json", "state,title,url,isDraft,headRefName"]) or {}
+
+
+def _fetch_pr(repo, number):
+    # As duas consultas juntas: os comentários só sobram se a PR já fechou.
+    with ThreadPoolExecutor(2) as ex:
+        f_info = ex.submit(gh_json, ["pr", "view", str(number), "--repo", repo, "--json", "state,title,url,isDraft,headRefName"])
+        f_comments = ex.submit(gh_json, ["api", f"repos/{repo}/issues/{number}/comments?per_page=100"])
+        info, comments = f_info.result() or {}, f_comments.result() or []
     bot = None
     if info.get("state") == "OPEN":
-        comments = gh_json(["api", f"repos/{repo}/issues/{number}/comments?per_page=100"]) or []
         mine = [c for c in comments if BOT.search((c.get("user") or {}).get("login", ""))]
         if mine:
             last = mine[-1]
@@ -103,9 +120,49 @@ def pr_status(repo, number):
                 bot = "running"
             else:
                 bot = "reviewed"
-    res = {**info, "bot": bot}
-    _pr_cache[key] = res
-    return res
+    return {**info, "bot": bot}
+
+
+HEADS = os.path.expanduser("~/.cache/adhd/heads.json")
+_heads = {}        # "repo#n" -> commit da cabeça de PR mergeada (não muda mais)
+_heads_new = False
+
+
+def load_heads():
+    try:
+        with open(HEADS) as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            _heads.update(d)
+    except (OSError, ValueError):
+        pass
+
+
+def save_heads():
+    if not _heads_new:
+        return
+    try:
+        os.makedirs(os.path.dirname(HEADS), exist_ok=True)
+        tmp = f"{HEADS}.{os.getpid()}"
+        with open(tmp, "w") as f:
+            json.dump(_heads, f)
+        os.replace(tmp, HEADS)
+    except OSError:
+        pass
+
+
+def pr_head(repo, number):
+    """Commit da cabeça da PR. Mergeada fica guardada em disco; as outras, busca sempre."""
+    global _heads_new
+    key = f"{repo}#{number}"
+    if key in _heads:
+        return _heads[key]
+    d = gh_json(["pr", "view", str(number), "--repo", repo, "--json", "headRefOid,state"]) or {}
+    head = d.get("headRefOid")
+    if head and d.get("state") == "MERGED":
+        _heads[key] = head
+        _heads_new = True
+    return head
 
 
 def git(cwd, *args):
@@ -128,7 +185,7 @@ def unshipped(meta, last_pr):
     base = meta.get("sourceBranch") or "main"
     since = f"origin/{base}"
     if last_pr:
-        head = (gh_json(["pr", "view", str(last_pr["prNumber"]), "--repo", last_pr["repo"], "--json", "headRefOid"]) or {}).get("headRefOid")
+        head = pr_head(last_pr["repo"], last_pr["prNumber"])
         if head and git(wt, "cat-file", "-e", head) is not None:
             since = head
             base = f"PR #{last_pr['prNumber']}"
@@ -145,17 +202,26 @@ def unshipped(meta, last_pr):
     return None
 
 
-def classify_local(meta, row, api=None):
-    running = bool(row.get("isRunning")) if row else False
-    summary = meta.get("postTurnSummary") or {}
-    status = summary.get("status_category")
+def local_facts(meta, row):
+    """A parte lenta de uma sessão local (gh e git): (PR, trabalho sem PR). Roda em thread."""
     prs = meta.get("prs") or []
     pr = prs[-1] if prs else None
     prinfo = None
     if pr and pr.get("state", "OPEN") not in ("MERGED", "CLOSED"):
         prinfo = pr_status(pr["repo"], pr["prNumber"])
+    if (row and row.get("isRunning")) or (prinfo and prinfo.get("state") == "OPEN"):
+        return prinfo, None
+    return prinfo, unshipped(meta, pr)
+
+
+def classify_local(meta, row, facts, api=None):
+    running = bool(row.get("isRunning")) if row else False
+    summary = meta.get("postTurnSummary") or {}
+    status = summary.get("status_category")
+    prs = meta.get("prs") or []
+    pr = prs[-1] if prs else None
+    prinfo, pending = facts
     pr_open = bool(prinfo and prinfo.get("state") == "OPEN")
-    pending = None if (running or pr_open) else unshipped(meta, pr)
     wrap = meta.get("turnWrapUp") or {}
     detail = wrap.get("needsUser") or summary.get("needs_action") or summary.get("status_detail") or ""
 
@@ -388,7 +454,12 @@ def iso_ms(s):
         return None
 
 
-def open_prs(items, local, archived, cloud=()):
+def search_prs():
+    return gh_json(["search", "prs", "--author", "@me", "--state", "open", "--limit", "50",
+                    "--json", "number,title,url,repository,updatedAt,isDraft"]) or []
+
+
+def open_prs(found, items, local, archived, cloud=()):
     """Todos os seus PRs abertos, mesmo sem sessão recente (ou vindos da nuvem).
 
     Um PR que já aparece num card de sessão não se repete. A sessão dona é
@@ -405,8 +476,6 @@ def open_prs(items, local, archived, cloud=()):
         b = next(iter(((c.get("external_metadata") or {}).get("current_branches") or {}).values()), None)
         if b:
             by_branch[b] = c
-    found = gh_json(["search", "prs", "--author", "@me", "--state", "open", "--limit", "50",
-                     "--json", "number,title,url,repository,updatedAt,isDraft"]) or []
     out = []
     for pr in found:
         if pr["url"] in shown:
@@ -443,19 +512,32 @@ def main():
     local = load_local()
     archived = load_archived()
     cutoff = (time.time() - RECENT_DAYS * 86400) * 1000
-    cloud, cloud_err = load_cloud_api(cutoff)
-    bridges = {c.get("title"): c for c in cloud or ()
-               if c.get("environment_kind") == "bridge" and c.get("status") != "archived"}
-    items = []
+    load_heads()
+    # Tudo que espera rede ou git roda junto; a classificação vem depois, já com as respostas.
+    ex = ThreadPoolExecutor(16)
+    f_cloud = ex.submit(load_cloud_api, cutoff)
+    f_prs = ex.submit(search_prs)
+    host = data.get("host")  # a sessão que roda o quadro nunca entra nele
+    mine = []
     for sid, meta in local.items():
         if meta.get("isArchived") or sid in archived:
+            continue
+        if host and host in (meta.get("cliSessionId"), meta.get("lastAssistantCliSessionId")):
             continue
         row = rows.get(sid)
         if row and row.get("isArchived"):
             continue
         if (meta.get("lastActivityAt") or 0) < cutoff and not (row and row.get("isRunning")):
             continue
-        items.append(classify_local(meta, row, bridges.get(meta.get("title"))))
+        mine.append((meta, row, ex.submit(local_facts, meta, row)))
+    found = f_prs.result()
+    list(ex.map(lambda p: pr_status(p["repository"]["nameWithOwner"], p["number"]), found))
+    cloud, cloud_err = f_cloud.result()
+    bridges = {c.get("title"): c for c in cloud or ()
+               if c.get("environment_kind") == "bridge" and c.get("status") != "archived"}
+    items = [classify_local(meta, row, f.result(), bridges.get(meta.get("title"))) for meta, row, f in mine]
+    ex.shutdown()
+    save_heads()
     if cloud is None:
         items += parse_agents(data.get("agents"))  # sem API: o ListAgents, menos fiel
     else:
@@ -466,7 +548,7 @@ def main():
             if (iso_ms(c.get("last_event_at")) or 0) < cutoff:
                 continue
             items.append(classify_cloud(c))
-    items += open_prs(items, local, archived, cloud or ())
+    items += open_prs(found, items, local, archived, cloud or ())
     # Link web (abre no celular): nuvem direto; local só se tiver ponte (Remote Control).
     bridge = {c.get("title"): "session_" + c["id"].split("_", 1)[1] for c in cloud or ()
               if c.get("environment_kind") == "bridge" and c.get("status") != "archived"}
@@ -490,29 +572,5 @@ def main():
     json.dump(result, sys.stdout, ensure_ascii=False)
 
 
-def archive_cloud(sid):
-    """Arquiva uma sessão da nuvem, como o CLI faz. 409 = já estava arquivada."""
-    import urllib.request, urllib.error
-    if not re.fullmatch(r"(session|cse)_[A-Za-z0-9_-]+", sid or ""):
-        return "id de sessão inválido"
-    tok, err = cloud_token()
-    if not tok:
-        return err
-    url = f"{API}/cse_{sid.split('_', 1)[1]}/archive"
-    req = urllib.request.Request(url, data=b"{}", method="POST", headers={
-        "Authorization": f"Bearer {tok}", "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=15):
-            return None
-    except urllib.error.HTTPError as e:
-        return None if e.code == 409 else f"API da nuvem respondeu {e.code}"
-    except OSError as e:
-        return f"API da nuvem: {e}"
-
-
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--archive":
-        err = archive_cloud(sys.argv[2])
-        print(json.dumps({"ok": not err, "error": err}))
-        sys.exit(0 if not err else 1)
     main()

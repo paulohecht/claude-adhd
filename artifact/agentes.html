@@ -1,4 +1,9 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Agentes</title>
+<meta name="claude:search" content="Quadro das sessões do Claude Code agrupadas por estado: te esperando, PR por abrir, pronto pra merge, revisando, trabalhando. Cada card abre a sessão e tem botões pra tirar do quadro ou arquivar. Feito pra tela de celular, como um kanban em uma coluna.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
@@ -34,8 +39,17 @@
   section { display: flex; flex-direction: column; gap: 8px; }
   h2 { font-family: var(--display); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; margin: 0; color: var(--c); display: flex; gap: 8px; }
   h2 span { color: var(--muted); }
-  .card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 10px; min-width: 0; color: inherit; text-decoration: none; }
-  a.card:hover, a.card:focus-visible { border-color: var(--c); outline: none; }
+  .card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 10px; min-width: 0; }
+  .card a.title { color: inherit; text-decoration: none; }
+  .card a.title:hover, .card a.title:focus-visible { text-decoration: underline; outline: none; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .actions button { font: inherit; font-size: 13px; padding: 6px 12px; min-height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+  .actions button:hover, .actions button:focus-visible { border-color: var(--c); outline: none; }
+  .actions button:disabled { opacity: .6; cursor: default; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #refresh { font: inherit; font-variant-numeric: tabular-nums; font-size: 14px; padding: 8px 14px; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+  #refresh:hover, #refresh:focus-visible { border-color: var(--work); outline: none; }
+  #refresh:disabled { opacity: .6; cursor: default; }
   .row { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
   .title { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .meta { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -50,7 +64,10 @@
 
 <main>
   <header>
-    <h1>Agentes</h1>
+    <div class="top">
+      <h1>Agentes</h1>
+      <button type="button" id="refresh">↻ Atualizar</button>
+    </div>
     <div class="fresh" id="fresh"><span class="dot"></span><span id="freshText">Esperando o Mac mandar o quadro…</span></div>
     <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
     <div class="summary" id="summary"></div>
@@ -76,6 +93,11 @@ const EVERY_MS = 60000; // o Mac grava a cada mudança, ou a cada minuto se nada
 const STALE_MS = 3 * 60 * 1000;
 let board = null;
 let seenAt = 0;
+let db = null;
+// O que você tirou do quadro (volta se a sessão andar depois).
+let hidden = new Map();   // id -> atividade quando saiu
+const keyOf = id => String(id).replace(/[^A-Za-z0-9_\-.~:@+]/g, "_");
+const isHidden = i => hidden.has(i.id) && (Number(i.lastActivityAt) || 0) <= hidden.get(i.id);
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -95,18 +117,19 @@ function safeUrl(u) { return typeof u === "string" && u.startsWith("https://") ?
 
 function card(i, color) {
   const link = safeUrl(i.webLink);
-  const c = el(link ? "a" : "div", "card");
+  const c = el("div", "card");
   c.style.setProperty("--c", `var(${color})`);
-  if (link) { c.href = link; c.target = "_blank"; c.rel = "noopener"; }
   const row = el("div", "row");
-  row.append(el("span", "title", String(i.title || "(sem título)")));
+  const title = el(link ? "a" : "span", "title", String(i.title || "(sem título)"));
+  if (link) { title.href = link; title.target = "_blank"; title.rel = "noopener"; }
+  row.append(title);
   const kind = i.kind === "cloud" ? "nuvem" : i.kind === "pr" ? "PR" : "local";
   row.append(el("span", "meta", [kind, ago(i.lastActivityAt)].filter(Boolean).join(" · ")));
   c.append(row);
   if (i.pr && i.pr.number) {
     const p = el("div", "pr");
     const u = safeUrl(i.pr.url);
-    if (u) { const a = el("a", null, "PR #" + i.pr.number); a.href = u; a.target = "_blank"; a.rel = "noopener"; a.addEventListener("click", e => e.stopPropagation()); p.append(a); }
+    if (u) { const a = el("a", null, "PR #" + i.pr.number); a.href = u; a.target = "_blank"; a.rel = "noopener"; p.append(a); }
     else p.append(el("span", null, "PR #" + i.pr.number));
     if (i.pr.bot === "rocket") p.append(el("span", null, "🚀"));
     if (i.pr.bot === "running") p.append(el("span", "meta", "review rodando"));
@@ -115,14 +138,40 @@ function card(i, color) {
   }
   if (i.detail) c.append(el("div", "detail", String(i.detail)));
   if (!link && i.kind === "local") c.append(el("div", "meta", "só abre no Mac"));
+  if (db) c.append(actions(i));
   return c;
+}
+
+function actions(i) {
+  const box = el("div");
+  const row = el("div", "actions");
+  const hideBtn = el("button", null, "Tirar do quadro");
+  hideBtn.type = "button";
+  hideBtn.addEventListener("click", async () => {
+    hideBtn.disabled = true;
+    try {
+      await db.doc("hidden/" + keyOf(i.id)).set({ id: i.id, title: String(i.title || ""), activity: Number(i.lastActivityAt) || 0, at: Date.now() });
+    } catch (e) {
+      hideBtn.disabled = false;
+      flash("Não consegui tirar do quadro: " + (e && e.message || e));
+    }
+  });
+  row.append(hideBtn);
+  box.append(row);
+  return box;
+}
+
+function flash(msg) {
+  const warn = document.getElementById("warn");
+  warn.hidden = false;
+  warn.textContent = msg;
 }
 
 function render() {
   const root = document.getElementById("board");
   const summary = document.getElementById("summary");
   if (!board) return;
-  const items = Array.isArray(board.items) ? board.items : [];
+  const items = (Array.isArray(board.items) ? board.items : []).filter(i => !isHidden(i));
   root.replaceChildren();
   summary.replaceChildren();
   root.style.display = "flex"; root.style.flexDirection = "column"; root.style.gap = "22px";
@@ -169,21 +218,73 @@ function tick() {
 }
 setInterval(tick, 1000);
 
+// Atualizar: grava a hora do toque; o Mac confere a cada 3 s e coleta na hora.
+// Enquanto espera, a página também busca o quadro a cada 2 s: em algumas janelas
+// o aviso de mudança (onSnapshot) pode não chegar.
+let tappedAt = 0, waitTick = 0;
+const refreshBtn = document.getElementById("refresh");
+function stopWaiting() {
+  clearInterval(waitTick);
+  waitTick = 0;
+  refreshBtn.disabled = false;
+  refreshBtn.textContent = "↻ Atualizar";
+}
+// Recebe um quadro, venha do aviso ou da busca. Nunca troca por um mais velho.
+function applyBoard(data) {
+  const gen = Number(data && data.generatedAt) || 0;
+  if (!gen || (board && gen < (Number(board.generatedAt) || 0))) return;
+  const isNew = !board || gen !== Number(board.generatedAt);
+  board = data;
+  if (isNew) { seenAt = Date.now(); render(); }
+  // 2 s de folga pro relógio do Mac.
+  if (waitTick && gen >= tappedAt - 2000) stopWaiting();
+}
+refreshBtn.addEventListener("click", async () => {
+  if (!db || waitTick) return;
+  const mine = tappedAt = Date.now();
+  let fetching = false;
+  refreshBtn.disabled = true;
+  refreshBtn.textContent = "Atualizando… 0s";
+  waitTick = setInterval(async () => {
+    const s = Math.round((Date.now() - mine) / 1000);
+    if (s >= 60) {
+      stopWaiting();
+      flash("O Mac não respondeu em 1 minuto. Ele precisa estar ligado com o Claude aberto.");
+      return;
+    }
+    refreshBtn.textContent = `Atualizando… ${s}s`;
+    if (s % 2 || fetching) return;
+    fetching = true;
+    try {
+      const snap = await db.doc("board/current").get();
+      if (snap.exists) applyBoard(snap.data());
+    } catch {} finally { fetching = false; }
+  }, 1000);
+  try {
+    await db.doc("requests/refresh").set({ action: "refresh", at: mine });
+  } catch (e) {
+    if (tappedAt === mine) stopWaiting();
+    flash("Não consegui pedir a atualização: " + (e && e.message || e));
+  }
+});
+
 (async () => {
   const timer = setTimeout(() => {
     if (!board) document.getElementById("freshText").textContent = "Não consegui ler o quadro. Abra a página logado no claude.ai.";
   }, 10000);
-  const db = await window.claude?.use?.("db");
+  db = await window.claude?.use?.("db");
   if (!db) { clearTimeout(timer); document.getElementById("freshText").textContent = "Abra a página logado no claude.ai pra ver o quadro."; return; }
   db.doc("board/current").onSnapshot(snap => {
     clearTimeout(timer);
     if (!snap.exists) return;
-    board = snap.data();
-    seenAt = Date.now();
-    render();
+    applyBoard(snap.data());
   }, () => {
     clearTimeout(timer);
     document.getElementById("freshText").textContent = "Não consegui ler o quadro agora. Recarregue a página.";
   });
+  db.collection("hidden").onSnapshot(snap => {
+    hidden = new Map(snap.docs.map(d => { const v = d.data() || {}; return [String(v.id), Number(v.activity) || 0]; }));
+    render();
+  }, () => {});
 })();
 </script>

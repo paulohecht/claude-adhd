@@ -28,7 +28,7 @@ No fim aparece quantas sessões terminaram nos últimos 7 dias. Sessões arquiva
 
 Clicar numa sessão abre ela no app. O link do PR abre no GitHub.
 
-Cada card em **Te esperando** tem um botão **Arquivar**, pra quando você já desencanou daquela sessão. Ele arquiva sessões locais pelo app (que pode pedir confirmação) e sessões da nuvem pela mesma API que o CLI usa. Arquivar não apaga nada: a sessão fica na lista de arquivadas do app e pode voltar. O botão só existe no painel do desktop.
+Cada card tem um botão **Tirar do quadro**, pra quando você já desencanou daquela sessão. Ele não arquiva nem apaga nada: só some com o card, no painel e no celular. Se a sessão voltar a andar, o card volta sozinho. A sessão onde o painel está rodando nunca aparece no quadro.
 
 ## Instalar
 
@@ -88,7 +88,7 @@ O painel do mod só existe no app desktop. Pra acompanhar pelo celular, você pu
 
 1. **Publique a página.** Numa sessão do Claude Code, peça:
 
-   > Publique o arquivo `artifact/agentes.html` do plugin adhd como artefato, com a capability `db` e a regra de acesso `board` com leitura `view` e escrita `owner`.
+   > Publique o arquivo `artifact/agentes.html` do plugin adhd como artefato, com a capability `db` e as regras de acesso `board`, `hidden` e `requests`, todas com leitura `view` e escrita `owner`.
 
    O arquivo está na pasta onde o plugin foi instalado. Se o Claude não achar, mande o link deste repositório pra ele.
 
@@ -106,7 +106,7 @@ O painel do mod só existe no app desktop. Pra acompanhar pelo celular, você pu
 
 4. **Abra o link no celular**, logado na sua conta do claude.ai.
 
-A partir daí, o mod grava o quadro no artefato sempre que algo muda, e pelo menos uma vez por minuto quando nada muda. A página se atualiza sozinha. Tocar numa sessão abre ela no claude.ai. Isso funciona pras sessões da nuvem e pras locais com Remote Control ligado. As outras mostram "só abre no Mac".
+A partir daí, o mod grava o quadro no artefato sempre que algo muda, e pelo menos uma vez por minuto quando nada muda. A página se atualiza sozinha, e o botão **↻ Atualizar** pede ao Mac uma coleta na hora, em vez de esperar a barra encher (leva poucos segundos). Tocar numa sessão abre ela no claude.ai. Isso funciona pras sessões da nuvem e pras locais com Remote Control ligado. As outras mostram "só abre no Mac".
 
 A coleta roda no seu Mac, então o quadro só fica em dia com o Mac ligado e o Claude aberto. Se o Mac passar mais de 3 minutos sem mandar nada, a página fica vermelha e avisa.
 

@@ -7,6 +7,7 @@ const COLLECTOR = 'scripts/collect.py'
 const PANE = 'adhd'
 const TITLE = 'Agentes'
 const EVERY_MS = 15_000
+const POLL_MS = 3_000
 
 const BOARD = { plugin: 'adhd', key: 'board' } as const
 const TICK = { plugin: 'adhd', key: 'tick' } as const
@@ -93,12 +94,12 @@ async function writeOld($: Engine, board: Record<string, unknown>) {
 let useOld = false
 
 // Grava no banco só quando o quadro muda, ou a cada minuto pra página saber que o Mac está vivo.
-async function push($: Engine, board: Record<string, unknown> & { items: Item[] }) {
+async function push($: Engine, board: Record<string, unknown> & { items: Item[] }, force = false) {
   if (!artifactUrl) return
   const items = board.items
   const key = JSON.stringify(items.map(i => [i.id, i.column, i.detail, i.pr?.bot ?? null]))
   const now = await $.clock.now()
-  if (key === pushedKey && now - pushedAt < HEARTBEAT_MS) return
+  if (!force && key === pushedKey && now - pushedAt < HEARTBEAT_MS) return
   try {
     await (useOld ? writeOld($, board) : writeNew($, board))
   } catch (err) {
@@ -112,28 +113,88 @@ async function push($: Engine, board: Record<string, unknown> & { items: Item[] 
   pushedAt = now
 }
 
-// Arquiva uma sessão que espera você mas não importa mais. O clique no botão é o pedido;
-// pra sessão local o app ainda pede confirmação na própria janela.
-async function archive($: Engine, i: Item) {
-  let error: string | null = null
+// --- Tirar do quadro e arquivar -------------------------------------------
+// O que você tirou do quadro fica no banco do artefato (hidden/<chave>), e os
+// pedidos de arquivar feitos no celular chegam em requests/<chave>. Sem
+// artefato, o que você tira do quadro vale só até o mod recarregar.
+
+type Doc = { id: string; data: Record<string, unknown>; version?: number }
+
+// Ids de PR têm "/" e "#": o banco só aceita letras, números e _ - . ~ : @ +.
+const keyOf = (id: string) => id.replace(/[^A-Za-z0-9_\-.~:@+]/g, '_')
+
+function parseDocs(text: string | undefined): Doc[] {
+  const out: Doc[] = []
+  for (const line of (text ?? '').split('\n')) {
+    const t = line.trim()
+    if (!t.startsWith('{"')) continue
+    try {
+      const d = JSON.parse(t) as Doc
+      if (d && typeof d.id === 'string' && d.data && typeof d.data === 'object') out.push(d)
+    } catch {}
+  }
+  return out
+}
+
+const listed = (r: Result) => !r.deny && !r.isError
+
+// id do item -> atividade quando foi tirado. Volta pro quadro se a sessão andar depois disso.
+let hidden = new Map<string, { activity: number; version?: number }>()
+const isHidden = (i: Item) => {
+  const h = hidden.get(i.id)
+  return !!h && (i.lastActivityAt ?? 0) <= h.activity
+}
+
+async function loadShared($: Engine) {
+  if (!artifactUrl || useOld) return
+  const h = await call($, { tool: DB + 'db_list', slug: artifactUrl, collection: 'hidden', limit: 1000 })
+  if (listed(h)) {
+    const next = new Map<string, { activity: number; version?: number }>()
+    for (const d of parseDocs(h.text)) next.set(String(d.data.id), { activity: Number(d.data.activity) || 0, version: d.version })
+    hidden = next
+  }
+}
+
+// Botão "Atualizar" da página: ela grava requests/refresh com a hora do toque.
+// O Mac confere a cada poucos segundos e coleta na hora se for novo.
+let seenRefresh = -1
+let again = false
+let forced = false
+let polling = false
+async function pollRefresh($: Engine) {
+  if (!artifactUrl || useOld || polling) return
+  polling = true
   try {
-    if (i.id.startsWith('local_')) {
-      const r = await call($, { tool: 'mcp__ccd_session_mgmt__archive_session', session_id: i.id, reason: 'Arquivada pelo painel de agentes' })
-      if (r.deny || r.isError || /not archived|não foi|refused|denied/i.test(r.text ?? '')) error = (r.deny ?? r.text ?? 'não arquivou').slice(0, 200)
-    } else {
-      const out = await $.process.run(['python3', `${$.plugin.root}/${COLLECTOR}`, '--archive', i.id], { timeoutMs: 120_000 })
-      if (out.exitCode !== 0) error = (out.stdout || out.stderr || 'não arquivou').slice(0, 200)
-    }
-  } catch (err) {
-    error = String(err).slice(0, 200)
+    const r = await call($, { tool: DB + 'db_get', slug: artifactUrl, path: 'requests/refresh' })
+    const at = Number(/"at":(\d+)/.exec(r.text ?? '')?.[1] ?? 0)
+    if (!ok(r)) return
+    if (seenRefresh < 0) { seenRefresh = at; return }
+    if (at <= seenRefresh) return
+    seenRefresh = at
+    forced = true
+    if (refreshing) again = true
+    else void refresh($)
+  } catch {
+    // tenta de novo no próximo poll
+  } finally {
+    polling = false
   }
-  if (error) {
-    await $.state.set(BOARD, { ...last, error: `Não arquivei "${i.title}": ${error}` })
-    return
-  }
-  // Some na hora; a próxima coleta confirma.
-  last = { ...last, items: last.items.filter(x => x.id !== i.id) }
+}
+
+async function hide($: Engine, i: Item) {
+  const activity = i.lastActivityAt ?? 0
+  const prev = hidden.get(i.id)
+  hidden.set(i.id, { activity, version: prev?.version })
+  last = { ...last, items: last.items.filter(x => !isHidden(x)) }
   await $.state.set(BOARD, last)
+  if (artifactUrl && !useOld) {
+    const r = await call($, {
+      tool: DB + 'db_write',
+      slug: artifactUrl,
+      ops: [{ op: prev?.version ? 'merge' : 'set', path: `hidden/${keyOf(i.id)}`, data: { id: i.id, title: i.title, activity, at: await $.clock.now() }, ...(prev?.version ? { ifVersion: prev.version } : {}) }],
+    })
+    if (!listed(r)) await $.state.set(BOARD, { ...last, error: `Não gravei "${i.title}" como fora do quadro: ${(r.deny ?? r.text ?? '').slice(0, 160)}` })
+  }
   void refresh($)
 }
 
@@ -150,6 +211,9 @@ async function tick($: Engine) {
 async function refresh($: Engine) {
   if (refreshing) return
   refreshing = true
+  // Só a coleta que começou depois do pedido responde a ele: grava mesmo sem mudança.
+  const force = forced
+  forced = false
   startedAt = await $.clock.now()
   void tick($)
   try {
@@ -159,7 +223,8 @@ async function refresh($: Engine) {
       const r = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__list_sessions', limit: 60 })
       sessions = parseJson(r.text) ?? []
     } catch {}
-    try {
+    // O ListAgents só serve quando a API da nuvem falha; com ela no ar, pula (é lento).
+    if (last.cloudError || !last.generatedAt) try {
       // Paginado: segue o cursor que a última linha dá, até 6 páginas.
       let cursor: string | undefined
       for (let page = 0; page < 6; page++) {
@@ -171,7 +236,8 @@ async function refresh($: Engine) {
       }
     } catch {}
     const out = await $.process.run(['python3', `${$.plugin.root}/${COLLECTOR}`], {
-      stdin: JSON.stringify({ sessions, agents }),
+      // host: esta sessão, que roda o quadro; o coletor deixa ela de fora.
+      stdin: JSON.stringify({ sessions, agents, host: await $.session.id().catch(() => null) }),
       timeoutMs: 120_000,
     })
     if (out.exitCode !== 0) {
@@ -179,10 +245,14 @@ async function refresh($: Engine) {
       return
     }
     const data = JSON.parse(out.stdout) as { generatedAt: number; items: Item[]; cloudError?: string | null }
+    try {
+      await loadShared($)
+    } catch {}
+    data.items = data.items.filter(i => !isHidden(i))
     last = { generatedAt: data.generatedAt, items: data.items, error: null, cloudError: data.cloudError ?? null }
     await $.state.set(BOARD, last)
     try {
-      await push($, data as unknown as Record<string, unknown> & { items: Item[] })
+      await push($, data as unknown as Record<string, unknown> & { items: Item[] }, force)
     } catch (err) {
       await $.state.set(BOARD, { ...last, error: String(err).slice(0, 300) })
     }
@@ -193,6 +263,10 @@ async function refresh($: Engine) {
   } finally {
     refreshing = false
     void tick($)
+    if (again) {
+      again = false
+      void refresh($)
+    }
   }
 }
 
@@ -204,6 +278,7 @@ export const register: Register = (on, options) => {
     void refresh($)
     $.clock.every(EVERY_MS, () => void refresh($))
     $.clock.every(1_000, () => void tick($))
+    $.clock.every(POLL_MS, () => void pollRefresh($))
     return started
   })
 
@@ -246,13 +321,11 @@ export const register: Register = (on, options) => {
           </Box>
         )}
         {i.detail ? <Text dimColor size="footnote">{i.detail}</Text> : null}
-        {i.column === 'waiting' && (
-          <Box flexDirection="row">
-            <Button key={`archive-${i.kind}-${i.id}`} label={`Arquivar ${i.title}`} onPress={() => void archive($, i)}>
-              Arquivar
-            </Button>
-          </Box>
-        )}
+        <Box flexDirection="row" gap={1}>
+          <Button key={`hide-${i.kind}-${i.id}`} label={`Tirar ${i.title} do quadro`} onPress={() => void hide($, i)}>
+            Tirar do quadro
+          </Button>
+        </Box>
       </Box>
     )
 
