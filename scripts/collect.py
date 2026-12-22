@@ -505,6 +505,30 @@ def open_prs(found, items, local, archived, cloud=()):
     return out
 
 
+ABOUT = os.path.expanduser("~/.cache/adhd/about.json")
+ABOUT_KEEP_S = 30 * 86400
+
+
+def load_about():
+    """Resumo de uma frase por sessão: {id: {"text", "activity", "at"}}. Escrito pelo mod."""
+    try:
+        with open(ABOUT) as f:
+            d = json.load(f)
+        return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_about(new):
+    old = time.time() * 1000 - ABOUT_KEEP_S * 1000
+    d = {k: v for k, v in {**load_about(), **new}.items() if (v.get("at") or 0) > old}
+    os.makedirs(os.path.dirname(ABOUT), exist_ok=True)
+    tmp = f"{ABOUT}.{os.getpid()}"
+    with open(tmp, "w") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.replace(tmp, ABOUT)
+
+
 def main():
     raw = sys.stdin.read() if not sys.stdin.isatty() else ""
     data = json.loads(raw) if raw.strip() else {}
@@ -552,6 +576,7 @@ def main():
     # Link web (abre no celular): nuvem direto; local só se tiver ponte (Remote Control).
     bridge = {c.get("title"): "session_" + c["id"].split("_", 1)[1] for c in cloud or ()
               if c.get("environment_kind") == "bridge" and c.get("status") != "archived"}
+    about = load_about()
     for i in items:
         sid = None
         if i["link"] and "/session_" in i["link"]:
@@ -559,6 +584,10 @@ def main():
         elif i["kind"] == "local":
             sid = bridge.get(i["title"])
         i["webLink"] = f"https://claude.ai/code/{sid}" if sid else None
+        # O card de PR usa o resumo da sessão dona dele.
+        i["aboutId"] = i["id"] if i["kind"] != "pr" else (i["link"] or "").rsplit("/", 1)[-1] or None
+        a = about.get(i["aboutId"]) or {}
+        i["about"], i["aboutActivity"], i["aboutAt"] = a.get("text") or None, a.get("activity"), a.get("at")
     items.sort(key=lambda i: -(i.get("lastActivityAt") or 0))
     counts = {c: sum(1 for i in items if i["column"] == c) for c in COLUMNS}
     result = {"generatedAt": int(time.time() * 1000), "items": items, "counts": counts, "cloudError": cloud_err}

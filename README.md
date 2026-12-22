@@ -28,7 +28,9 @@ No fim aparece quantas sessões terminaram nos últimos 7 dias. Sessões arquiva
 
 Clicar numa sessão abre ela no app. O link do PR abre no GitHub.
 
-Cada card tem um botão **Tirar do quadro**, pra quando você já desencanou daquela sessão. Ele não arquiva nem apaga nada: só some com o card, no painel e no celular. Se a sessão voltar a andar, o card volta sozinho. A sessão onde o painel está rodando nunca aparece no quadro.
+Cada card traz uma frase dizendo o que está sendo feito ali, como "Criando alerta para empresas com sincronização de catálogo atrasada". Quem escreve é o Haiku, a partir dos últimos pedidos e da última resposta de cada sessão que aparece no quadro. A frase só é refeita quando a sessão anda, no máximo a cada 10 minutos, e conta no uso da sua conta do Claude.
+
+O **✕** no canto do card tira ele do quadro, pra quando você já desencanou daquela sessão. Ele não arquiva nem apaga nada: só some com o card, no painel e no celular. Se a sessão voltar a andar, o card volta sozinho. A sessão onde o painel está rodando nunca aparece no quadro.
 
 ## Instalar
 

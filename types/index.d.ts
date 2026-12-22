@@ -17,6 +17,11 @@ export type Item = {
   lastActivityAt: number | null
   link: string | null
   branch: string | null
+  /** Uma frase sobre o que se está fazendo ali, e a sessão de onde ela veio. */
+  about?: string | null
+  aboutId?: string | null
+  aboutActivity?: number | null
+  aboutAt?: number | null
   pr: { number: number; url: string | null; state: string | null; bot: string | null } | null
 }
 

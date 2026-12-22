@@ -42,10 +42,10 @@
   .card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 10px; min-width: 0; }
   .card a.title { color: inherit; text-decoration: none; }
   .card a.title:hover, .card a.title:focus-visible { text-decoration: underline; outline: none; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-  .actions button { font: inherit; font-size: 13px; padding: 6px 12px; min-height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
-  .actions button:hover, .actions button:focus-visible { border-color: var(--c); outline: none; }
-  .actions button:disabled { opacity: .6; cursor: default; }
+  .hide { font: inherit; font-size: 14px; line-height: 1; width: 40px; height: 40px; margin: -10px -12px -10px -6px; flex: none; align-self: center; border: 0; border-radius: 8px; background: none; color: var(--muted); opacity: .55; cursor: pointer; }
+  .hide:hover, .hide:focus-visible { opacity: 1; color: var(--fg); outline: none; }
+  .hide:focus-visible { box-shadow: inset 0 0 0 1px var(--c); }
+  .hide:disabled { opacity: .25; cursor: default; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   #refresh { font: inherit; font-variant-numeric: tabular-nums; font-size: 14px; padding: 8px 14px; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
   #refresh:hover, #refresh:focus-visible { border-color: var(--work); outline: none; }
@@ -53,6 +53,7 @@
   .row { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
   .title { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .meta { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .about { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
   .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .pr { font-size: 13px; display: flex; gap: 8px; flex-wrap: wrap; }
   .pr a { color: var(--review); }
@@ -125,7 +126,9 @@ function card(i, color) {
   row.append(title);
   const kind = i.kind === "cloud" ? "nuvem" : i.kind === "pr" ? "PR" : "local";
   row.append(el("span", "meta", [kind, ago(i.lastActivityAt)].filter(Boolean).join(" · ")));
+  if (db) row.append(hideButton(i));
   c.append(row);
+  if (i.about) c.append(el("div", "about", String(i.about)));
   if (i.pr && i.pr.number) {
     const p = el("div", "pr");
     const u = safeUrl(i.pr.url);
@@ -138,27 +141,24 @@ function card(i, color) {
   }
   if (i.detail) c.append(el("div", "detail", String(i.detail)));
   if (!link && i.kind === "local") c.append(el("div", "meta", "só abre no Mac"));
-  if (db) c.append(actions(i));
   return c;
 }
 
-function actions(i) {
-  const box = el("div");
-  const row = el("div", "actions");
-  const hideBtn = el("button", null, "Tirar do quadro");
-  hideBtn.type = "button";
-  hideBtn.addEventListener("click", async () => {
-    hideBtn.disabled = true;
+function hideButton(i) {
+  const b = el("button", "hide", "✕");
+  b.type = "button";
+  b.title = "Tirar do quadro";
+  b.setAttribute("aria-label", `Tirar "${i.title || "card"}" do quadro`);
+  b.addEventListener("click", async () => {
+    b.disabled = true;
     try {
       await db.doc("hidden/" + keyOf(i.id)).set({ id: i.id, title: String(i.title || ""), activity: Number(i.lastActivityAt) || 0, at: Date.now() });
     } catch (e) {
-      hideBtn.disabled = false;
+      b.disabled = false;
       flash("Não consegui tirar do quadro: " + (e && e.message || e));
     }
   });
-  row.append(hideBtn);
-  box.append(row);
-  return box;
+  return b;
 }
 
 function flash(msg) {
