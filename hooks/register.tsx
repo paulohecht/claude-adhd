@@ -94,10 +94,13 @@ async function writeOld($: Engine, board: Record<string, unknown>) {
 let useOld = false
 
 // Grava no banco só quando o quadro muda, ou a cada minuto pra página saber que o Mac está vivo.
-async function push($: Engine, board: Record<string, unknown> & { items: Item[] }, force = false) {
+async function push($: Engine, board: Record<string, unknown> & Pick<Board, 'items' | 'merged'>, force = false) {
   if (!artifactUrl) return
   const items = board.items
-  const key = JSON.stringify(items.map(i => [i.id, i.column, i.detail, i.pr?.bot ?? null, i.about ?? null, i.artifact?.url ?? null, i.artifact?.title ?? null]))
+  const key = JSON.stringify([
+    items.map(i => [i.id, i.column, i.detail, i.pr?.bot ?? null, i.about ?? null, i.artifact?.url ?? null, i.artifact?.title ?? null]),
+    (board.merged ?? []).map(p => p.url),
+  ])
   const now = await $.clock.now()
   if (!force && key === pushedKey && now - pushedAt < HEARTBEAT_MS) return
   try {
@@ -339,12 +342,12 @@ async function refresh($: Engine) {
       await $.state.set(BOARD, { ...last, error: (out.stderr || 'coletor falhou').slice(-400) })
       return
     }
-    const data = JSON.parse(out.stdout) as { generatedAt: number; items: Item[]; cloudError?: string | null }
+    const data = JSON.parse(out.stdout) as { generatedAt: number; items: Item[]; merged?: Board['merged']; cloudError?: string | null }
     try {
       await loadShared($)
     } catch {}
     data.items = data.items.filter(i => !isHidden(i))
-    last = { generatedAt: data.generatedAt, items: data.items, error: null, cloudError: data.cloudError ?? null }
+    last = { generatedAt: data.generatedAt, items: data.items, merged: data.merged ?? [], error: null, cloudError: data.cloudError ?? null }
     await $.state.set(BOARD, last)
     try {
       await push($, data as unknown as Record<string, unknown> & { items: Item[] }, force)
@@ -462,6 +465,18 @@ export const register: Register = (on, options) => {
           <Text dimColor>Ninguém trabalhando nem te esperando.</Text>
         )}
         {done.length > 0 && <Text dimColor size="footnote">{`✓ ${done.length} sessões concluídas nos últimos 7 dias`}</Text>}
+        {(b.merged ?? []).length > 0 && (
+          <Box key="merged" flexDirection="column" marginTop={1}>
+            <Text weight="semibold" dimColor>Últimos PRs mergeados</Text>
+            {(b.merged ?? []).map(p => (
+              <Box key={p.url} flexDirection="row" gap={1}>
+                <Link href={p.url}>{`#${p.number}`}</Link>
+                <Text size="footnote">{p.title}</Text>
+                <Text dimColor size="footnote">{ago(p.at, now)}</Text>
+              </Box>
+            ))}
+          </Box>
+        )}
       </Box>
     )
   })

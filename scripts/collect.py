@@ -459,6 +459,31 @@ def search_prs():
                     "--json", "number,title,url,repository,updatedAt,isDraft"]) or []
 
 
+MERGED_SHOWN = 8
+MERGED_QUERY = """{search(query:"is:pr is:merged author:@me sort:updated-desc",type:ISSUE,first:30){
+nodes{... on PullRequest{number title url mergedAt}}}}"""
+
+
+def merged_prs():
+    """Os últimos PRs seus que entraram, o mais novo primeiro.
+
+    A busca ordena por atualização (comentário novo num PR velho conta), então
+    a ordem por merge é feita aqui. Se o GitHub falhar, repete a lista anterior.
+    """
+    d = gh_json(["api", "graphql", "-f", f"query={MERGED_QUERY}"])
+    try:
+        nodes = [n for n in d["data"]["search"]["nodes"] if n and n.get("mergedAt")]
+    except (TypeError, KeyError):
+        try:
+            with open(LAST) as f:
+                return json.load(f).get("merged") or []
+        except (OSError, ValueError, AttributeError):
+            return []
+    nodes.sort(key=lambda n: n["mergedAt"], reverse=True)
+    return [{"number": n["number"], "title": n["title"], "url": n["url"], "at": iso_ms(n["mergedAt"])}
+            for n in nodes[:MERGED_SHOWN]]
+
+
 def open_prs(found, items, local, archived, cloud=()):
     """Todos os seus PRs abertos, mesmo sem sessão recente (ou vindos da nuvem).
 
@@ -559,6 +584,7 @@ def main():
     ex = ThreadPoolExecutor(16)
     f_cloud = ex.submit(load_cloud_api, cutoff)
     f_prs = ex.submit(search_prs)
+    f_merged = ex.submit(merged_prs)
     host = data.get("host")  # a sessão que roda o quadro nunca entra nele
     mine = []
     for sid, meta in local.items():
@@ -578,6 +604,7 @@ def main():
     bridges = {c.get("title"): c for c in cloud or ()
                if c.get("environment_kind") == "bridge" and c.get("status") != "archived"}
     items = [classify_local(meta, row, f.result(), bridges.get(meta.get("title"))) for meta, row, f in mine]
+    merged = f_merged.result()
     ex.shutdown()
     save_heads()
     if cloud is None:
@@ -611,7 +638,7 @@ def main():
         i["artifact"] = artifact_of(artifacts.get(i["aboutId"]), i["lastActivityAt"])
     items.sort(key=lambda i: -(i.get("lastActivityAt") or 0))
     counts = {c: sum(1 for i in items if i["column"] == c) for c in COLUMNS}
-    result = {"generatedAt": int(time.time() * 1000), "items": items, "counts": counts, "cloudError": cloud_err}
+    result = {"generatedAt": int(time.time() * 1000), "items": items, "counts": counts, "merged": merged, "cloudError": cloud_err}
     # Batimento: deixa a última coleta em disco pra conferir se o refresh roda.
     try:
         os.makedirs(os.path.dirname(LAST), exist_ok=True)

@@ -27,9 +27,13 @@ export type Item = {
   pr: { number: number; url: string | null; state: string | null; bot: string | null } | null
 }
 
+/** Um PR seu que já entrou, pra lista do fim do quadro. */
+export type Merged = { number: number; title: string; url: string; at: number | null }
+
 export type Board = {
   generatedAt: number
   items: Item[]
+  merged?: Merged[]
   error: string | null
   cloudError?: string | null
 }

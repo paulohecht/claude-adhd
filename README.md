@@ -24,7 +24,7 @@ Os blocos aparecem em ordem de prioridade: o que depende de você vem primeiro. 
 | 🔨 **Trabalhando** | A sessão está rodando um turno. |
 | ⏳ **PR sem review** | O PR está aberto e o bot ainda não comentou nele. |
 
-No fim aparece quantas sessões terminaram nos últimos 7 dias. Sessões arquivadas e sessões paradas há mais de 7 dias ficam de fora. Os PRs abertos de que você é autor aparecem mesmo quando nenhuma sessão recente cuida deles.
+No fim aparece quantas sessões terminaram nos últimos 7 dias e a lista dos seus 8 últimos PRs mergeados, com link pra cada um. Sessões arquivadas e sessões paradas há mais de 7 dias ficam de fora. Os PRs abertos de que você é autor aparecem mesmo quando nenhuma sessão recente cuida deles.
 
 Clicar numa sessão abre ela no app. O link do PR abre no GitHub. Quando a sessão está mexendo num artefato do Claude, o card também traz o link dele. Aparece só o mais recente, e o link some se o artefato ficar mais de 3 dias parado enquanto a sessão segue em frente.
 

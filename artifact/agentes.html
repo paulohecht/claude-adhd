@@ -58,6 +58,12 @@
   .pr { font-size: 13px; display: flex; gap: 8px; flex-wrap: wrap; }
   .pr a { color: var(--review); overflow-wrap: anywhere; min-width: 0; }
   .empty { color: var(--muted); font-size: 14px; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; }
+  #merged { --c: var(--muted); }
+  #merged ul { list-style: none; margin: 0; padding: 0; }
+  #merged li { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.4; }
+  #merged li:first-child { border-top: 0; }
+  #merged a { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--fg); text-decoration: none; }
+  #merged a:hover, #merged a:focus-visible { text-decoration: underline; }
   .foot { font-size: 13px; color: var(--muted); }
   .warn { font-size: 13px; color: var(--wait); }
   @media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
@@ -78,6 +84,7 @@
     <p class="empty">O quadro aparece aqui quando o painel do Claude no Mac fizer a primeira coleta. Ele manda uma atualização sempre que algo muda.</p>
   </div>
   <p class="foot" id="foot"></p>
+  <section id="merged" hidden></section>
 </main>
 
 <script>
@@ -204,10 +211,26 @@ function render() {
   if (!shown) root.append(el("p", "empty", "Ninguém trabalhando nem te esperando."));
   const done = items.filter(i => i.column === "done").length;
   document.getElementById("foot").textContent = done ? `✓ ${done} sessões concluídas nos últimos 7 dias` : "";
+  renderMerged();
   const warn = document.getElementById("warn");
   warn.hidden = !board.cloudError;
   warn.textContent = board.cloudError ? "Nuvem pelo ListAgents (menos fiel): " + board.cloudError : "";
   tick();
+}
+
+function renderMerged() {
+  const box = document.getElementById("merged");
+  const list = (Array.isArray(board.merged) ? board.merged : []).filter(p => p && safeUrl(p.url));
+  box.hidden = !list.length;
+  const ul = el("ul");
+  for (const p of list) {
+    const li = el("li");
+    const a = el("a", null, String(p.title || "PR"));
+    a.href = safeUrl(p.url); a.target = "_blank"; a.rel = "noopener";
+    li.append(a, el("span", "meta", ["#" + p.number, ago(p.at)].filter(Boolean).join(" · ")));
+    ul.append(li);
+  }
+  box.replaceChildren(el("h2", null, "Últimos PRs mergeados"), ul);
 }
 
 function tick() {
