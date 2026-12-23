@@ -4,7 +4,7 @@
   context.py read  < {"ids": ["local_…", "session_…"]}   -> {"<id>": "<conversa recente>"}
   context.py save  < {"<id>": {"text", "activity", "at"}}  -> junta no cache
 
-O texto são os últimos pedidos da pessoa e a última resposta do agente: do
+O texto são os últimos pedidos da pessoa com as respostas do agente: do
 transcript em disco (local) ou da API de sessões (nuvem). O resumo é feito
 pelo mod; aqui só se lê e se guarda.
 """
@@ -18,7 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import collect
 
-ASKS, ASK_CHARS, ANSWER_CHARS = 8, 600, 1200
+ASKS, ASK_CHARS, REPLY_CHARS, ANSWER_CHARS = 8, 500, 300, 700
+OPENING_UNTIL = 4
 # Blocos que o app injeta na mensagem: não são o que a pessoa pediu.
 NOISE = re.compile(r"<(system-reminder|task-notification|local-command-[a-z]+|command-[a-z]+|ci-monitor-event|side-sessions-event)\b.*?(</\1>|\Z)", re.S)
 
@@ -36,29 +37,39 @@ def text_of(message):
     return "\n".join(b.get("text") or "" for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
 
 
+ARTIFACT_NOTE = re.compile(r"<artifact-content-authored-by-others/>\s*(The summarized conversation[^\n]*\n?)?")
+
+
 def clean(text):
-    text = NOISE.sub("", text).strip()
+    text = ARTIFACT_NOTE.sub("", NOISE.sub("", text)).strip()
     return "" if text.startswith(SKIP) else text
 
 
 def pick(rows, first=""):
-    """rows: (papel, texto), do mais novo pro mais velho. first: o pedido que abriu a sessão."""
-    asks, answer = [], ""
+    """rows: (papel, texto), do mais novo pro mais velho. first: o pedido que abriu a sessão.
+
+    Pedido e resposta vão juntos: "ok" ou "dei permissão" só dizem o assunto com a resposta do lado.
+    """
+    talk, asks, reply, last = [], 0, "", ""
     for role, text in rows:
         text = clean(text)
         if not text:
             continue
         if role == "assistant":
-            answer = answer or text
-        elif len(asks) < ASKS:
-            asks.append(text[:ASK_CHARS])
-        if answer and len(asks) >= ASKS:
+            last = last or text
+            reply = reply or text  # a última resposta antes do pedido seguinte
+            continue
+        talk.append(f"Pessoa: {text[:ASK_CHARS]}" + (f"\nAgente: {reply[:REPLY_CHARS]}" if reply and reply is not last else ""))
+        reply = ""
+        asks += 1
+        if asks >= ASKS:
             break
-    if not asks and not answer:
+    if not talk and not last:
         return ""
-    opening = f"Pedido que abriu a sessão:\n{first[:ASK_CHARS]}\n\n" if first and first[:ASK_CHARS] not in asks else ""
-    return opening + ("Pedidos da pessoa, do mais antigo pro mais recente:\n" + "\n".join("- " + a for a in reversed(asks)) +
-            "\n\nÚltima resposta do agente:\n" + answer[:ANSWER_CHARS])
+    # O pedido que abriu a sessão só ajuda enquanto ela é curta; depois o assunto já pode ser outro.
+    opening = f"Como a sessão começou (pode já ser outro assunto):\n{first[:ASK_CHARS]}\n\n" if first and asks < OPENING_UNTIL else ""
+    return (opening + "Conversa recente, do mais antigo pro mais novo:\n" + "\n".join(reversed(talk)) +
+            "\n\nÚltima resposta do agente:\n" + last[:ANSWER_CHARS])
 
 
 def tail_rows(path, size):
