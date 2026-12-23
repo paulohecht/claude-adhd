@@ -26,7 +26,7 @@ Os blocos aparecem em ordem de prioridade: o que depende de você vem primeiro. 
 
 No fim aparece quantas sessões terminaram nos últimos 7 dias. Sessões arquivadas e sessões paradas há mais de 7 dias ficam de fora. Os PRs abertos de que você é autor aparecem mesmo quando nenhuma sessão recente cuida deles.
 
-Clicar numa sessão abre ela no app. O link do PR abre no GitHub.
+Clicar numa sessão abre ela no app. O link do PR abre no GitHub. Quando a sessão está mexendo num artefato do Claude, o card também traz o link dele. Aparece só o mais recente, e o link some se o artefato ficar mais de 3 dias parado enquanto a sessão segue em frente.
 
 Cada card traz uma frase dizendo o que está sendo feito ali, como "Criando alerta para empresas com sincronização de catálogo atrasada". Quem escreve é o Haiku, a partir dos últimos pedidos e da última resposta de cada sessão que aparece no quadro. A frase só é refeita quando a sessão anda, no máximo a cada 10 minutos, e conta no uso da sua conta do Claude.
 

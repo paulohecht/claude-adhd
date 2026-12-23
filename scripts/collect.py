@@ -529,6 +529,24 @@ def save_about(new):
     os.replace(tmp, ABOUT)
 
 
+ARTIFACT_FRESH_MS = 3 * 86400 * 1000
+
+
+def artifact_of(found, activity):
+    """O artefato em que a sessão está mexendo: o último atualizado.
+
+    Se ficou mais de 3 dias pra trás da atividade da sessão, o trabalho já é outro.
+    """
+    best = None
+    for a in found or []:
+        if not isinstance(a, dict) or not str(a.get("url") or "").startswith("https://claude.ai/"):
+            continue
+        at = a.get("updatedAt") or iso_ms(a.get("updated_at")) or 0
+        if best is None or at > best["at"]:
+            best = {"url": a["url"], "title": a.get("title") or "artefato", "at": at}
+    return best if best and (activity or 0) - best["at"] <= ARTIFACT_FRESH_MS else None
+
+
 def main():
     raw = sys.stdin.read() if not sys.stdin.isatty() else ""
     data = json.loads(raw) if raw.strip() else {}
@@ -577,6 +595,8 @@ def main():
     bridge = {c.get("title"): "session_" + c["id"].split("_", 1)[1] for c in cloud or ()
               if c.get("environment_kind") == "bridge" and c.get("status") != "archived"}
     about = load_about()
+    artifacts = {"session_" + c["id"].split("_", 1)[1]: (c.get("external_metadata") or {}).get("artifacts") for c in cloud or ()}
+    artifacts.update({k: m.get("publishedArtifacts") for k, m in local.items()})
     for i in items:
         sid = None
         if i["link"] and "/session_" in i["link"]:
@@ -588,6 +608,7 @@ def main():
         i["aboutId"] = i["id"] if i["kind"] != "pr" else (i["link"] or "").rsplit("/", 1)[-1] or None
         a = about.get(i["aboutId"]) or {}
         i["about"], i["aboutActivity"], i["aboutAt"] = a.get("text") or None, a.get("activity"), a.get("at")
+        i["artifact"] = artifact_of(artifacts.get(i["aboutId"]), i["lastActivityAt"])
     items.sort(key=lambda i: -(i.get("lastActivityAt") or 0))
     counts = {c: sum(1 for i in items if i["column"] == c) for c in COLUMNS}
     result = {"generatedAt": int(time.time() * 1000), "items": items, "counts": counts, "cloudError": cloud_err}

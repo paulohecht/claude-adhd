@@ -97,7 +97,7 @@ let useOld = false
 async function push($: Engine, board: Record<string, unknown> & { items: Item[] }, force = false) {
   if (!artifactUrl) return
   const items = board.items
-  const key = JSON.stringify(items.map(i => [i.id, i.column, i.detail, i.pr?.bot ?? null, i.about ?? null]))
+  const key = JSON.stringify(items.map(i => [i.id, i.column, i.detail, i.pr?.bot ?? null, i.about ?? null, i.artifact?.url ?? null, i.artifact?.title ?? null]))
   const now = await $.clock.now()
   if (!force && key === pushedKey && now - pushedAt < HEARTBEAT_MS) return
   try {
@@ -412,6 +412,7 @@ export const register: Register = (on, options) => {
           </Button>
         </Box>
         {i.about ? <Text>{i.about}</Text> : null}
+        {i.artifact ? <Link href={i.artifact.url}>{`Artefato: ${i.artifact.title}`}</Link> : null}
         {i.pr && (
           <Box flexDirection="row" gap={1}>
             {i.pr.url ? <Link href={i.pr.url}>{`PR #${i.pr.number}`}</Link> : <Text dimColor>{`PR #${i.pr.number}`}</Text>}

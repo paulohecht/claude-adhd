@@ -22,6 +22,8 @@ export type Item = {
   aboutId?: string | null
   aboutActivity?: number | null
   aboutAt?: number | null
+  /** O artefato em que a sessão está mexendo. */
+  artifact?: { url: string; title: string; at: number } | null
   pr: { number: number; url: string | null; state: string | null; bot: string | null } | null
 }
 

@@ -56,7 +56,7 @@
   .about { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
   .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .pr { font-size: 13px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .pr a { color: var(--review); }
+  .pr a { color: var(--review); overflow-wrap: anywhere; min-width: 0; }
   .empty { color: var(--muted); font-size: 14px; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; }
   .foot { font-size: 13px; color: var(--muted); }
   .warn { font-size: 13px; color: var(--wait); }
@@ -129,6 +129,14 @@ function card(i, color) {
   if (db) row.append(hideButton(i));
   c.append(row);
   if (i.about) c.append(el("div", "about", String(i.about)));
+  const art = i.artifact && safeUrl(i.artifact.url);
+  if (art) {
+    const p = el("div", "pr");
+    const a = el("a", null, "Artefato: " + String(i.artifact.title || "abrir"));
+    a.href = art; a.target = "_blank"; a.rel = "noopener";
+    p.append(a);
+    c.append(p);
+  }
   if (i.pr && i.pr.number) {
     const p = el("div", "pr");
     const u = safeUrl(i.pr.url);
